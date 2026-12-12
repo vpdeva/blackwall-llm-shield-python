@@ -148,6 +148,20 @@ Protects tool execution with allowlists, blocklists, validators, and approval-re
 
 It can also integrate with `ValueAtRiskCircuitBreaker` for high-value actions and `ShadowConsensusAuditor` for secondary logic review before sensitive tools execute.
 
+### `StrictToolDispatcher`
+
+Use this opt-in dispatcher at the actual tool execution point. Register each tool in server code with a `validate` callback for its argument schema, an `authorize` callback for the caller's permission on the specific resource or destination, and an `execute` handler. Pass decoded JSON arguments to `dispatch` or a `tools/call` message to `dispatch_mcp`. Wait for a streaming provider to finish assembling the tool arguments before dispatching.
+
+Pass the identity as a separate argument from the authenticated application context. It must include user_id, tenant_id, and agent_id. The dispatcher checks that those fields are present. The host authenticates them and the tool's backing service enforces ownership and access using scoped credentials.
+
+For a sensitive tool, set `requires_approval` and supply `consume_approval`. Implement that callback using a trusted approval store and atomically consume an unexpired approval for the exact caller, tool, arguments, and destination. A missing or rejected approval blocks execution. Policy failures return a reason without the payload. Handler errors propagate to the host, which should handle ambiguous outcomes before retrying side effects.
+
+Run the order lookup example from the package directory. It uses sample tool calls and runs locally without API credentials.
+
+```bash
+PYTHONPATH=src python3 examples/strict-tool-dispatch/main.py
+```
+
 ### `RetrievalSanitizer`
 
 Helps keep hostile or manipulative text in retrieved documents from becoming model instructions.

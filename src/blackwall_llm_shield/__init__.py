@@ -1,3 +1,4 @@
+from .tool_dispatcher import StrictToolDispatcher
 from .core import (
     AuditTrail,
     ApprovalInboxModel,
@@ -153,6 +154,7 @@ __all__ = [
     "TokenBudgetFirewall",
     "StreamingOutputFirewall",
     "ToolPermissionFirewall",
+    "StrictToolDispatcher",
     "ValueAtRiskCircuitBreaker",
     "VisualInstructionDetector",
     "WorldviewPolicyRouter",

@@ -16,7 +16,10 @@ def _deny(reason: str) -> Dict[str, Any]:
 class StrictToolDispatcher:
     """Execute registered tools using policy and identity supplied by the host."""
 
-    def __init__(self, tools: Optional[Dict[str, Dict[str, Any]]] = None):
+    def __init__(self, tools: Optional[Dict[str, Dict[str, Any]]] = None, *, get_extension_permission: Any = None):
+        if get_extension_permission is not None and not callable(get_extension_permission):
+            raise TypeError("get_extension_permission must be callable")
+        self._get_extension_permission = get_extension_permission
         self._tools: Dict[str, Dict[str, Any]] = {}
         for name, tool in (tools or {}).items():
             if not isinstance(name, str) or not name.strip() or not all(
@@ -26,6 +29,13 @@ class StrictToolDispatcher:
             if type(tool.get("requires_approval", False)) is not bool:
                 raise TypeError("requires_approval must be a boolean")
             self._tools[name] = dict(tool)
+            if get_extension_permission is not None:
+                required = tool.get("required_capabilities")
+                if not isinstance(required, list) or not required or not all(
+                    isinstance(capability, str) and capability.strip() for capability in required
+                ):
+                    raise TypeError("Every scoped tool must declare its required capabilities")
+                self._tools[name]["required_capabilities"] = list(required)
 
     async def dispatch(self, call: Any, identity: Any = None) -> Dict[str, Any]:
         if type(call) is not dict or not isinstance(call.get("tool"), str):
@@ -44,6 +54,27 @@ class StrictToolDispatcher:
         try:
             args = deepcopy(call["args"])
             caller = deepcopy(identity)
+            if self._get_extension_permission is not None:
+                report = await _resolve(self._get_extension_permission(deepcopy(caller)))
+                if not isinstance(report, dict):
+                    return _deny("extension_permission_denied")
+                if report.get("allowed") is not True:
+                    return {
+                        **_deny("extension_permission_denied"),
+                        "findings": report.get("findings", []), "approvalAction": report.get("approvalAction"),
+                    }
+                grants = report.get("grantedCapabilities")
+                if not isinstance(grants, list):
+                    grants = []
+                missing = [name for name in tool["required_capabilities"] if name not in grants]
+                if missing:
+                    return {
+                        **_deny("extension_permission_denied"), "approvalAction": None,
+                        "findings": [{
+                            "code": "tool_outside_approved_scope", "capabilities": missing,
+                            "message": "This tool requires permissions outside the approved scope.",
+                        }],
+                    }
 
             # Each policy callback gets a copy so it cannot change the call being authorized.
             if await _resolve(tool["validate"](deepcopy(args))) is not True:

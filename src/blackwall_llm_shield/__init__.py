@@ -1,4 +1,5 @@
 from .tool_dispatcher import StrictToolDispatcher
+from .inspection import inspect_extension, approve_extension_in_settings
 from .core import (
     AuditTrail,
     ApprovalInboxModel,
@@ -155,6 +156,8 @@ __all__ = [
     "StreamingOutputFirewall",
     "ToolPermissionFirewall",
     "StrictToolDispatcher",
+    "inspect_extension",
+    "approve_extension_in_settings",
     "ValueAtRiskCircuitBreaker",
     "VisualInstructionDetector",
     "WorldviewPolicyRouter",

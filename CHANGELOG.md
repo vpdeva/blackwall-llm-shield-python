@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.0 (2026-12-12)
+
+
+### Features
+
+* add strict agent tool dispatch ([ccfb0e4](https://github.com/vpdeva/blackwall-llm-shield-python/commit/ccfb0e442607e732a3a4039113fa22b626fd33c0))
+* enforce scoped extension approvals from Settings ([879b388](https://github.com/vpdeva/blackwall-llm-shield-python/commit/879b38864794f2fc78425bc0ce425065e69dfaa2))
+* inspect skills and MCP configs against approval policy ([b7142bb](https://github.com/vpdeva/blackwall-llm-shield-python/commit/b7142bbcf7df132cf181108a073ae15f4be8740f))
+
+
+### Bug Fixes
+
+* recheck extension scope after tool approval ([2a95125](https://github.com/vpdeva/blackwall-llm-shield-python/commit/2a951258f413bc03a693a313eba49ef129be6157))
+
 ## 0.8.0
 
 - Added `blackwall inspect` for local skill bundles and MCP configurations, with a shared approval policy across both SDKs.

@@ -54,43 +54,53 @@ class StrictToolDispatcher:
         try:
             args = deepcopy(call["args"])
             caller = deepcopy(identity)
-            if self._get_extension_permission is not None:
-                report = await _resolve(self._get_extension_permission(deepcopy(caller)))
-                if not isinstance(report, dict):
-                    return _deny("extension_permission_denied")
-                if report.get("allowed") is not True:
-                    return {
-                        **_deny("extension_permission_denied"),
-                        "findings": report.get("findings", []), "approvalAction": report.get("approvalAction"),
-                    }
-                grants = report.get("grantedCapabilities")
-                if not isinstance(grants, list):
-                    grants = []
-                missing = [name for name in tool["required_capabilities"] if name not in grants]
-                if missing:
-                    return {
-                        **_deny("extension_permission_denied"), "approvalAction": None,
-                        "findings": [{
-                            "code": "tool_outside_approved_scope", "capabilities": missing,
-                            "message": "This tool requires permissions outside the approved scope.",
-                        }],
-                    }
 
             # Each policy callback gets a copy so it cannot change the call being authorized.
             if await _resolve(tool["validate"](deepcopy(args))) is not True:
                 return _deny("invalid_arguments")
             if await _resolve(tool["authorize"](deepcopy(args), deepcopy(caller))) is not True:
                 return _deny("forbidden")
+            if self._get_extension_permission is not None:
+                denied = await self._check_extension_permission(tool, caller)
+                if denied:
+                    return denied
             if tool.get("requires_approval"):
                 consume_approval = tool.get("consume_approval")
                 if not callable(consume_approval) or await _resolve(
                     consume_approval(deepcopy(args), deepcopy(caller))
                 ) is not True:
                     return _deny("approval_required")
+                if self._get_extension_permission is not None:
+                    denied = await self._check_extension_permission(tool, caller)
+                    if denied:
+                        return denied
         except Exception:
             return _deny("policy_error")
 
         return {"allowed": True, "result": await _resolve(tool["execute"](args, caller))}
+
+    async def _check_extension_permission(self, tool, caller):
+        report = await _resolve(self._get_extension_permission(deepcopy(caller)))
+        if not isinstance(report, dict):
+            return _deny("extension_permission_denied")
+        if report.get("allowed") is not True:
+            return {
+                **_deny("extension_permission_denied"),
+                "findings": report.get("findings", []), "approvalAction": report.get("approvalAction"),
+            }
+        grants = report.get("grantedCapabilities")
+        if not isinstance(grants, list):
+            grants = []
+        missing = [name for name in tool["required_capabilities"] if name not in grants]
+        if missing:
+            return {
+                **_deny("extension_permission_denied"), "approvalAction": None,
+                "findings": [{
+                    "code": "tool_outside_approved_scope", "capabilities": missing,
+                    "message": "This tool requires permissions outside the approved scope.",
+                }],
+            }
+        return None
 
     async def dispatch_mcp(self, message: Any, identity: Any = None) -> Dict[str, Any]:
         if type(message) is not dict or message.get("method") != "tools/call" or type(message.get("params")) is not dict:

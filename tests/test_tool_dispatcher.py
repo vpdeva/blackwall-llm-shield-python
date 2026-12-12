@@ -96,3 +96,30 @@ class StrictToolDispatcherTests(unittest.IsolatedAsyncioTestCase):
             "method": "tools/call",
             "params": {"name": "lookupOrder", "arguments": args, "identity": IDENTITY},
         }), {"allowed": False, "reason": "missing_identity"})
+
+    async def test_rechecks_extension_permissions_after_async_tool_policy_and_approval(self):
+        for revoke_at in ("authorize", "consume_approval"):
+            with self.subTest(revoke_at=revoke_at):
+                grants = ["data:read"]
+                executions = []
+
+                async def authorize(args, caller):
+                    if revoke_at == "authorize":
+                        grants.clear()
+                    return True
+
+                async def consume_approval(args, caller):
+                    if revoke_at == "consume_approval":
+                        grants.clear()
+                    return True
+
+                dispatcher = StrictToolDispatcher({
+                    "lookup": {
+                        "required_capabilities": ["data:read"], "validate": lambda args: True,
+                        "authorize": authorize, "requires_approval": True, "consume_approval": consume_approval,
+                        "execute": lambda args, caller: executions.append(args),
+                    },
+                }, get_extension_permission=lambda caller: {"allowed": True, "grantedCapabilities": grants})
+                result = await dispatcher.dispatch({"tool": "lookup", "args": {}}, IDENTITY)
+                self.assertEqual(result.get("reason"), "extension_permission_denied")
+                self.assertEqual(executions, [])

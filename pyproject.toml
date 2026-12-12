@@ -45,6 +45,7 @@ semantic = ["fasttext-wheel>=0.9.2"]
 ui = ["streamlit>=1.39.0"]
 
 [project.scripts]
+blackwall = "blackwall_llm_shield.cli:main"
 blackwall-shield-ui = "blackwall_llm_shield.ui:main"
 blackwall-shield-sidecar = "blackwall_llm_shield.sidecar:main"
 blackwall-scorecard = "blackwall_llm_shield.scorecard:main"

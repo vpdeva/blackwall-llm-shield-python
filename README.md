@@ -19,6 +19,43 @@ print(guarded["allowed"], guarded["report"]["risk_level"])
 
 Links: [Comparison guide](./wiki/Blackwall-vs-OpenAI-Moderation.md) | [Contributing](./CONTRIBUTING.md) | [JavaScript package](https://www.npmjs.com/package/@vpdeva/blackwall-llm-shield-js) | [Social preview asset](./assets/social-preview.svg)
 
+## Inspect skills and MCP configs
+
+`blackwall inspect` checks local files against an operator-owned policy. It reports a decision, a SHA-256 fingerprint, and capability changes as JSON. Inspect a directory containing `SKILL.md`, or an MCP JSON file with a `mcpServers` or `servers` map.
+
+```sh
+blackwall inspect ./order-support --policy ./policy.json --id order-support
+blackwall inspect ./mcp.json --policy ./policy.json --id order-mcp --manifest ./mcp.blackwall.json
+```
+
+From a source checkout, use `PYTHONPATH=src python3 -m blackwall_llm_shield.cli` in place of `blackwall`.
+
+The JavaScript and Python commands accept the same version 1 policy:
+
+```json
+{
+  "version": 1,
+  "allowedCapabilities": ["data:read", "data:export", "network:connect"],
+  "approvals": {}
+}
+```
+
+Keep this policy outside the bundle and writable only by trusted operators. After reviewing an extension, record its reported `digest` and complete `capabilities` array under `approvals[<id>]`. The ID identifies the extension in this policy. An approval must match both values, and every capability must appear in `allowedCapabilities`. An update that adds `data:export` requires an authorized Settings approval even if policy permits exports in general.
+
+A skill may declare capabilities in a root `blackwall.json`. An MCP config may have a separate manifest passed via `--manifest`. Both use the same format, for example `{"capabilities":["data:read"]}`. Blackwall also reports `process:execute` for command-based MCP servers and `network:connect` for HTTP(S) servers. JSON exit codes are `0` for approval and `2` for a policy denial or a missing or stale approval. Invalid inputs return `1` with a diagnostic on stderr.
+
+The fingerprint covers the skill's regular files and relative paths, or the MCP config bytes and any supplied manifest. Inspect from a stable snapshot. The scanner rejects symlinks and special files in the bundle and limits an inspection to 10 MiB, 512 skill entries, and 16 directory levels below the skill root. The CLI works offline and never starts servers or runs scripts. Capabilities outside the local files, such as an MCP server exposing a new tool at the same URL, require independent runtime controls. Use the exit code in an install or CI gate to enforce the decision.
+
+### Permission reports and Settings approval
+
+Set a unique `workspaceId` in the trusted policy and list the capabilities available to the extension through other workspace tools in `workspaceCapabilities`. For example, `["network:send"]` makes a skill that can read customer data a serious finding even if the skill does not declare an external-send capability itself. `network:connect` describes MCP transport and is distinct from the ability to send application data.
+
+Render `findings` with the capability names and explanation. An `approvalAction` of `review` can show the ordinary approval control. A value of `settings` should show a Settings link and no inline approval. A null value offers no approval, including when policy forbids a requested capability. The inspector uses declared and host-configured capabilities. It does not observe what a third-party server is actually doing.
+
+In the host's server-side Settings handler, call `approve_extension_in_settings()` with the reviewed report fingerprint, the exact capability subset to grant, and an authorization callback bound to the authenticated reviewer's workspace permission. Keep `settings_key` private on the server and use at least 32 bytes of randomly generated secret material per workspace. Resolve the extension path, policy and inspection options on the server. Save the returned entry atomically under `approvals[<id>]` in trusted policy storage. A changed extension or workspace permission profile requires a new review. Remove the entry to revoke it.
+
+To activate a narrower approval, enable `enforce_scoped_permissions` only in a host that enforces the complete grant. Bind a `StrictToolDispatcher` to the active extension through `get_extension_permission` and give every registered tool its `required_capabilities`. The callback uses a current `inspect_extension()` report for the active bundle and workspace. Never source the report or identity from tool arguments. The dispatcher rejects calls outside the grant before the tool executes. The application still authorizes the specific record and destination, and must contain direct process, file and network access independently. The standalone CLI reports serious blocks and does not issue or validate Settings approvals.
+
 ## Highlights
 
 - Masks sensitive data before it reaches the model
@@ -147,6 +184,20 @@ Protects the response path by checking outputs for secret leaks, unsafe code pat
 Protects tool execution with allowlists, blocklists, validators, and approval-required workflows.
 
 It can also integrate with `ValueAtRiskCircuitBreaker` for high-value actions and `ShadowConsensusAuditor` for secondary logic review before sensitive tools execute.
+
+### `StrictToolDispatcher`
+
+Use this opt-in dispatcher at the actual tool execution point. Register each tool in server code with a `validate` callback for its argument schema, an `authorize` callback for the caller's permission on the specific resource or destination, and an `execute` handler. Pass decoded JSON arguments to `dispatch` or a `tools/call` message to `dispatch_mcp`. Wait for a streaming provider to finish assembling the tool arguments before dispatching.
+
+Pass the identity as a separate argument from the authenticated application context. It must include user_id, tenant_id, and agent_id. The dispatcher checks that those fields are present. The host authenticates them and the tool's backing service enforces ownership and access using scoped credentials.
+
+For a sensitive tool, set `requires_approval` and supply `consume_approval`. Implement that callback using a trusted approval store and atomically consume an unexpired approval for the exact caller, tool, arguments, and destination. A missing or rejected approval blocks execution. Policy failures return a reason without the payload. Handler errors propagate to the host, which should handle ambiguous outcomes before retrying side effects.
+
+Run the order lookup example from the package directory. It uses sample tool calls and runs locally without API credentials.
+
+```bash
+PYTHONPATH=src python3 examples/strict-tool-dispatch/main.py
+```
 
 ### `RetrievalSanitizer`
 
